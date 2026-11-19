@@ -75,7 +75,8 @@ pub fn admission() -> Predicate {
         ],
     }
 }
-fn scope(maximum: i64) -> Predicate {
+/// The demonstration's settlement scope with a maximum amount.
+pub fn scope(maximum: i64) -> Predicate {
     Predicate::All {
         predicates: vec![
             Predicate::OneOf {
@@ -247,6 +248,7 @@ impl Fixture {
             },
             window: [0, 100],
             parent_ref: None,
+            utilities: None,
         };
         let discovery = Discovery {
             rulebooks: BTreeMap::from([(book_ref, book)]),
@@ -260,6 +262,7 @@ impl Fixture {
             stubs: vec![],
             revocation_epoch: 0,
             revocation_ref: issuers.revocation_ref(),
+            governance: Default::default(),
         };
         let newcomer_moderator = discovery.moderators[1].urn.clone();
         Ok(Self {
@@ -380,6 +383,7 @@ pub fn change(verb: &str, target: &str, candidate: Option<Commitment>) -> Change
         queue_id: None,
         recipient_policy: None,
         interpretation: None,
+        settled: Vec::new(),
     }
 }
 pub fn instruction(
@@ -1049,4 +1053,103 @@ pub fn export_events(path: &Path, events: &[audit::Event]) -> Result<()> {
         file.write_all(b"\n")?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod move_in_flight {
+    //! A move waits until no act under the terms is in flight. Simulating an
+    //! unconfirmed effect needs the utility's own store, so this test lives
+    //! inside the crate.
+    use super::*;
+    use constitutive_action::v1::DecisionKind::{Permitted as P, Prevented as X};
+
+    type Signed = (ActionIntent, crate::identity::Proof, Vec<Endorsement>);
+
+    fn signed_move(f: &Fixture, id: &str, next: &Commitment, settled: &[String]) -> Signed {
+        let mut ch = change("amend", &f.path.reference(), Some(next.clone()));
+        ch.settled = settled.to_vec();
+        let action = governance_action(id, &f.principal, &ch);
+        let proof = f.principal.prove(
+            id,
+            &action.fingerprint(),
+            "payoff:governance",
+            f.issuers.epoch(),
+        );
+        let e = [&f.principal, &f.counterparty]
+            .iter()
+            .map(|p| endorse(p, &action, "payoff:governance", f.issuers.epoch()))
+            .collect();
+        (action, proof, e)
+    }
+    fn set_outcome(field: &Field, id: &str, outcome: ExecutionOutcome) {
+        field
+            .host()
+            .transaction(|s| {
+                let r = s.records.get_mut(id).ok_or("missing record")?;
+                r.receipt.as_mut().ok_or("missing receipt")?.outcome = outcome;
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn an_act_in_flight_blocks_a_move_until_it_is_settled() {
+        let root = std::env::temp_dir().join(format!("move-in-flight-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let named = |id: &str| Predicate::Equal {
+            field: "utility".into(),
+            value: json!(id),
+        };
+        let mut f = Fixture::new().unwrap();
+        f.path.utilities = Some(named("a"));
+        let mut a = f
+            .field(&root, Topology::Constitutive)
+            .unwrap()
+            .with_utility(Facts::from([("utility".to_string(), json!("a"))]))
+            .unwrap();
+        constitute(&mut a, &f).unwrap();
+        let act = instruction(
+            "pending-on-rail",
+            &f.counterparty,
+            &f.path,
+            Route::Composition,
+            &facts("venue-A", 500),
+            f.issuers.epoch(),
+        );
+        let scene = Scene::new("move-in-flight", "act");
+        assert_eq!(a.execute(&scene, &f.issuers, &act, 20).unwrap(), P);
+        let id = act.intent.proposal_id.clone();
+        let mut next = f.path.clone();
+        next.parent_ref = Some(f.path.reference());
+        next.utilities = Some(named("b"));
+        let settled = [id.clone()];
+
+        // The rail has not confirmed the effect, so the act is in flight.
+        set_outcome(
+            &a,
+            &id,
+            ExecutionOutcome::Uncertain {
+                reason: "awaiting the rail".into(),
+            },
+        );
+        let g = signed_move(&f, "move-while-in-flight", &next, &settled);
+        assert_eq!(
+            a.govern(&scene, &f.issuers, &g.0, &g.1, &g.2, 20).unwrap(),
+            X
+        );
+
+        // Once the rail confirms it, a move listing it goes through.
+        set_outcome(
+            &a,
+            &id,
+            ExecutionOutcome::Confirmed {
+                occurrence_id: "rail-1".into(),
+            },
+        );
+        let g = signed_move(&f, "move-after-settlement", &next, &settled);
+        assert_eq!(
+            a.govern(&scene, &f.issuers, &g.0, &g.1, &g.2, 20).unwrap(),
+            P
+        );
+    }
 }

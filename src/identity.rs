@@ -147,6 +147,17 @@ impl Issuers {
         }
         Ok(result)
     }
+    /// A moderator joins the existing registry; existing credentials remain.
+    pub fn admit_moderator(&mut self, m: Moderator) -> Result<()> {
+        ensure(
+            m.urn.starts_with("urn:") && m.lead_urn.starts_with("urn:"),
+            "expected issuer URNs",
+        )?;
+        ensure(
+            self.moderators.insert(m.urn.clone(), m).is_none(),
+            "duplicate moderator",
+        )
+    }
     pub fn epoch(&self) -> u64 {
         self.epoch
     }
@@ -159,6 +170,20 @@ impl Issuers {
                 credential: c.clone(),
             };
             p.seat(scope) == seat
+                && digest(&(
+                    "inspection-stub/v1",
+                    &c.secret,
+                    &proof.action_binding,
+                    &proof.seat_ref,
+                    &proof.payoff_ref,
+                    proof.revocation_epoch,
+                )) == proof.inspection_stub
+        })
+    }
+    /// Whether the credential behind this proof has since been revoked.
+    pub fn revoked_proof(&self, proof: &Proof) -> bool {
+        self.credentials.values().any(|c| {
+            self.revoked.contains(&c.secret)
                 && digest(&(
                     "inspection-stub/v1",
                     &c.secret,

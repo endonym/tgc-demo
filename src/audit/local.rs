@@ -179,6 +179,7 @@ pub(super) fn verify(
         stubs: vec![],
         revocation_epoch: 0,
         revocation_ref: String::new(),
+        governance: Default::default(),
     };
     for (reference, interpretation) in &discovery.interpretations {
         ensure(
@@ -190,6 +191,15 @@ pub(super) fn verify(
         snapshot,
         objects: &event.data["evidence_objects"],
     };
+    // Under the constitutive topology liveness comes from published signed
+    // content, not the utility's active set, and checking those signatures
+    // needs the issuers. The auditor then confirms only the window: a recorded
+    // refusal is always consistent, and a recorded pass must fall inside it.
+    let active = active.filter(|_| event.topology != "constitutive");
+    let utility: crate::rules::Facts = match material.get("utility") {
+        Some(v) => decode(v)?,
+        None => Default::default(),
+    };
     if action.effect.operation == "apply" {
         execution(
             &checks,
@@ -197,6 +207,7 @@ pub(super) fn verify(
             &discovery,
             active.as_ref(),
             material["local_assessment_version"] == 2 || material["local_assessment_version"] == 3,
+            &utility,
         )
     } else {
         governance(
@@ -215,6 +226,7 @@ fn execution(
     discovery: &Discovery,
     active: Option<&BTreeSet<String>>,
     current: bool,
+    utility: &crate::rules::Facts,
 ) -> Result<()> {
     let payload: Payload = serde_json::from_slice(&action.effect.canonical_payload)?;
     ensure(
@@ -252,13 +264,19 @@ fn execution(
     checks.names(&names)?;
     if needs_grant {
         let bound_path: Commitment = decode(&checks.content("scope")?["path"])?;
-        let grant: Option<crate::store::Record> = decode(checks.content("delegation-grant")?)?;
-        checks.exact(
-            "delegation-grant",
-            yes(grant
+        let content = checks.content("delegation-grant")?;
+        let granted = if let Some(published) = content.get("published_acceptance") {
+            let record: Option<crate::protocol::GovernanceRecord> = decode(published)?;
+            record
                 .as_ref()
-                .is_some_and(|r| crate::protocol::grants_delegation(&bound_path, r))),
-        )?;
+                .is_some_and(|r| crate::protocol::Discovery::activates(r, &bound_path))
+        } else {
+            let grant: Option<crate::store::Record> = decode(content)?;
+            grant
+                .as_ref()
+                .is_some_and(|r| crate::protocol::grants_delegation(&bound_path, r))
+        };
+        checks.exact("delegation-grant", yes(granted))?;
     }
     let scope = checks.content("scope")?;
     let path: Commitment = decode(&scope["path"])?;
@@ -353,7 +371,12 @@ fn execution(
             yes(active.contains(&payload.path_ref) && within_window),
         )?;
     } else {
-        checks.conjunction("active", &[yes(within_window)])?;
+        // A pass must also fall to a utility the terms name.
+        let serves = path
+            .utilities
+            .as_ref()
+            .map_or(Verdict::Pass, |p| p.evaluate(utility));
+        checks.conjunction("active", &[yes(within_window), serves])?;
     }
     same(checks.content("delegation")?, &path.delegation)?;
     match (payload.route, &path.delegation) {
@@ -527,7 +550,16 @@ fn governance(
     );
     let has_authority =
         change.verb != "withdraw" || !checks.snapshot.profile.required_acceptances.is_empty();
-    if complete {
+    // A move is also checked against the record of the utility being left,
+    // which one event does not carry, so a recorded refusal is consistent.
+    let moves = change.verb == "amend"
+        && change.candidate.as_ref().is_some_and(|next| {
+            discovery
+                .commitments
+                .get(&change.target)
+                .is_some_and(|previous| previous.utilities != next.utilities)
+        });
+    if complete && !moves {
         checks.exact(
             "lifecycle",
             yes(known

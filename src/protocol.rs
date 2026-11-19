@@ -62,6 +62,12 @@ pub struct Commitment {
     pub payoffs: Payoffs,
     pub window: [u64; 2],
     pub parent_ref: Option<String>,
+    /// The utilities that may enforce these terms, named by identity or by a
+    /// versioned class. Terms that name none may be enforced by any utility
+    /// holding their published content. Changing this is a move: a variation
+    /// every party the terms name must sign.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utilities: Option<Predicate>,
 }
 impl Commitment {
     pub fn reference(&self) -> String {
@@ -111,8 +117,244 @@ pub struct Discovery {
     pub stubs: Vec<Stub>,
     pub revocation_epoch: u64,
     pub revocation_ref: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub governance: BTreeMap<String, GovernanceRecord>,
 }
+
+/// A signed governance act published as content. Any utility can check it
+/// from the act and its endorsements alone, without the store that decided it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct GovernanceRecord {
+    pub action: ActionIntent,
+    pub endorsements: Vec<Endorsement>,
+}
+
 impl Discovery {
+    /// Publish a signed governance act. Records are keyed by the act's
+    /// fingerprint and endorsements are merged, so copies held by different
+    /// parties combine in any order.
+    pub fn add_governance(&mut self, action: &ActionIntent, endorsements: &[Endorsement]) {
+        let entry = self
+            .governance
+            .entry(action.fingerprint())
+            .or_insert_with(|| GovernanceRecord {
+                action: action.clone(),
+                endorsements: Vec::new(),
+            });
+        for e in endorsements {
+            if !entry
+                .endorsements
+                .iter()
+                .any(|x| x.scoped_seat == e.scoped_seat && x.proof == e.proof)
+            {
+                entry.endorsements.push(e.clone());
+            }
+        }
+    }
+    /// Terms by reference: confirmed commitments, or terms proposed inside a
+    /// published act. Knowing terms grants nothing; liveness needs signatures.
+    pub fn terms(&self, reference: &str) -> Option<Commitment> {
+        self.lookup(reference)
+    }
+    fn proposed(&self) -> Vec<Commitment> {
+        let mut all: BTreeMap<String, Commitment> = self.commitments.clone();
+        for r in self.governance.values() {
+            if let Some(c) = Self::record_change(r).and_then(|c| c.candidate) {
+                all.entry(c.reference()).or_insert(c);
+            }
+        }
+        all.into_values().collect()
+    }
+    fn lookup(&self, reference: &str) -> Option<Commitment> {
+        self.proposed()
+            .into_iter()
+            .find(|c| c.reference() == reference)
+    }
+    fn record_change(r: &GovernanceRecord) -> Option<Change> {
+        let change: Change = serde_json::from_slice(&r.action.effect.canonical_payload).ok()?;
+        (r.action.effect.operation == change.verb
+            && r.action.effect.destination == change.target
+            && r.action.authority_id == format!("govern:{}", change.target)
+            && r.action.context_id == "activity:governance")
+            .then_some(change)
+    }
+    /// Seats whose endorsement is a valid signature over this exact act.
+    fn signed_seats(issuers: &Issuers, r: &GovernanceRecord, context: &str) -> BTreeSet<String> {
+        let fingerprint = r.action.fingerprint();
+        r.endorsements
+            .iter()
+            .filter(|e| {
+                e.proof.action_binding == fingerprint
+                    && issuers.owns_seat(&e.proof, context, &e.scoped_seat)
+                    && !issuers.revoked_proof(&e.proof)
+            })
+            .map(|e| e.scoped_seat.clone())
+            .collect()
+    }
+    /// Everyone whose consent these terms need: their owners and delegating
+    /// principal, and when they replace earlier terms, those parties too.
+    fn required_for(path: &Commitment, previous: Option<&Commitment>) -> BTreeSet<String> {
+        let mut seats: BTreeSet<String> = path.owners.iter().cloned().collect();
+        seats.extend(path.delegation.iter().map(|d| d.principal_seat.clone()));
+        if let Some(p) = previous {
+            seats.extend(p.owners.iter().cloned());
+            seats.extend(p.delegation.iter().map(|d| d.principal_seat.clone()));
+        }
+        seats
+    }
+    /// Signer sets of every published act that activates exactly these terms.
+    fn activations(&self, issuers: &Issuers, path: &Commitment) -> Vec<BTreeSet<String>> {
+        let reference = path.reference();
+        self.governance
+            .values()
+            .filter(|r| {
+                Self::record_change(r).is_some_and(|c| match c.verb.as_str() {
+                    "accept" => c.candidate.is_none() && c.target == reference,
+                    "amend" | "promote" => {
+                        c.candidate.as_ref() == Some(path)
+                            && path.parent_ref.as_deref() == Some(c.target.as_str())
+                    }
+                    _ => false,
+                })
+            })
+            .map(|r| Self::signed_seats(issuers, r, &path.context))
+            .collect()
+    }
+    /// The published act through which every owner and any delegating
+    /// principal activated these exact terms, if there is one.
+    pub fn acceptance_for(&self, issuers: &Issuers, path_ref: &str) -> Option<GovernanceRecord> {
+        let path = self
+            .lookup(path_ref)
+            .filter(|p| p.reference() == path_ref)?;
+        let path = &path;
+        let required = Self::required_for(path, None);
+        self.governance
+            .values()
+            .find(|r| {
+                Self::activates(r, path)
+                    && Self::signed_seats(issuers, r, &path.context).is_superset(&required)
+            })
+            .cloned()
+    }
+    /// Structural check an auditor can repeat without issuer secrets: the act
+    /// activates these terms, and endorsements bound to it name every seat whose
+    /// consent the terms need.
+    pub fn activates(r: &GovernanceRecord, path: &Commitment) -> bool {
+        let Some(c) = Self::record_change(r) else {
+            return false;
+        };
+        let targets = match c.verb.as_str() {
+            "accept" => c.candidate.is_none() && c.target == path.reference(),
+            "amend" | "promote" => {
+                c.candidate.as_ref() == Some(path)
+                    && path.parent_ref.as_deref() == Some(c.target.as_str())
+            }
+            _ => false,
+        };
+        let fingerprint = r.action.fingerprint();
+        let named: BTreeSet<String> = r
+            .endorsements
+            .iter()
+            .filter(|e| e.proof.action_binding == fingerprint)
+            .map(|e| e.scoped_seat.clone())
+            .collect();
+        targets && named.is_superset(&Self::required_for(path, None))
+    }
+    /// Every owner, and any delegating principal, signed an act activating
+    /// these exact terms.
+    pub fn accepted(&self, issuers: &Issuers, path_ref: &str) -> bool {
+        let Some(path) = self.lookup(path_ref).filter(|p| p.reference() == path_ref) else {
+            return false;
+        };
+        let path = &path;
+        // Everyone the terms name, the delegating principal included, as at the tag.
+        let required = Self::required_for(path, None);
+        self.activations(issuers, path)
+            .iter()
+            .any(|signed| signed.is_superset(&required))
+    }
+    /// An owner of these terms has published a signed end to them or to any
+    /// earlier version in their line. An end has no date, so it applies to
+    /// every act evaluated by a utility that has it, and an ended line stays
+    /// ended: parties who want to continue commit to fresh terms.
+    pub fn ended(&self, issuers: &Issuers, path_ref: &str) -> bool {
+        let Some(path) = self.lookup(path_ref) else {
+            return false;
+        };
+        let path = &path;
+        let mut cursor = Some(path_ref.to_string());
+        let mut depth = 0;
+        while let Some(version) = cursor {
+            if depth > 64 {
+                return true;
+            }
+            let ends_here = self.governance.values().any(|r| {
+                Self::record_change(r).is_some_and(|c| {
+                    c.verb == "withdraw" && c.target == version && c.candidate.is_none()
+                }) && Self::signed_seats(issuers, r, &path.context)
+                    .iter()
+                    .any(|s| path.owners.contains(s))
+            });
+            if ends_here {
+                return true;
+            }
+            cursor = self.lookup(&version).and_then(|p| p.parent_ref.clone());
+            depth += 1;
+        }
+        false
+    }
+    /// A variation signed by everyone the old and new terms affect has
+    /// replaced these terms from the start of its window.
+    pub fn replaced(&self, issuers: &Issuers, path_ref: &str, tick: u64) -> bool {
+        let Some(previous) = self.lookup(path_ref) else {
+            return false;
+        };
+        let previous = &previous;
+        self.proposed().iter().any(|next| {
+            next.parent_ref.as_deref() == Some(path_ref) && next.window[0] <= tick && {
+                let required = Self::required_for(next, Some(previous));
+                self.activations(issuers, next)
+                    .iter()
+                    .any(|signed| signed.is_superset(&required))
+            }
+        })
+    }
+    /// Acts that a signed move lists as already executed under these terms
+    /// or any earlier version in their line.
+    pub fn settled(&self, issuers: &Issuers, path_ref: &str) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        let mut cursor = self.lookup(path_ref);
+        let mut depth = 0;
+        while let Some(path) = cursor {
+            if depth > 64 {
+                break;
+            }
+            for r in self.governance.values() {
+                let Some(c) = Self::record_change(r) else {
+                    continue;
+                };
+                if c.verb != "amend" || c.candidate.as_ref() != Some(&path) {
+                    continue;
+                }
+                let previous = self.lookup(&c.target);
+                let required = Self::required_for(&path, previous.as_ref());
+                if Self::signed_seats(issuers, r, &path.context).is_superset(&required) {
+                    out.extend(c.settled.iter().cloned());
+                }
+            }
+            cursor = path.parent_ref.as_deref().and_then(|p| self.lookup(p));
+            depth += 1;
+        }
+        out
+    }
+    /// Whether terms are live, derived only from published content.
+    pub fn live(&self, issuers: &Issuers, path_ref: &str, tick: u64) -> bool {
+        self.lookup(path_ref)
+            .is_some_and(|p| tick >= p.window[0] && tick <= p.window[1])
+            && self.accepted(issuers, path_ref)
+            && !self.ended(issuers, path_ref)
+            && !self.replaced(issuers, path_ref, tick)
+    }
     fn publish_record(&mut self, path: &Commitment, proof: &Proof, action: &ActionIntent) -> Stub {
         let seat = SeatRecord {
             path_ref: path.reference(),
@@ -208,6 +450,20 @@ impl Discovery {
                     _ => {}
                 }
             }
+        }
+        for record in state.records.values() {
+            if record.intent.context_id != "activity:governance" {
+                continue;
+            }
+            let endorsements: Vec<Endorsement> = record
+                .snapshot
+                .evidence
+                .iter()
+                .find(|e| e.kind == "acceptance-presentations")
+                .and_then(|e| state.objects.get(&e.content_sha256))
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default();
+            discovery.add_governance(&record.intent, &endorsements);
         }
         Ok(discovery)
     }
@@ -325,6 +581,10 @@ pub struct Change {
     pub queue_id: Option<String>,
     pub recipient_policy: Option<RecipientPolicy>,
     pub interpretation: Option<Interpretation>,
+    /// For a move: the acts already executed under these terms, which the
+    /// parties sign as part of the move so a new utility will not repeat them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settled: Vec<String>,
 }
 
 pub fn intent(
@@ -385,6 +645,7 @@ pub struct Field {
     active: BTreeSet<String>,
     recipient_policy: Option<RecipientPolicy>,
     last_confirmation: Cell<Option<Instant>>,
+    utility: Facts,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -395,6 +656,8 @@ struct Bootstrap {
     controller_seat: String,
     active: BTreeSet<String>,
     recipient_policy: Option<RecipientPolicy>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    utility: Facts,
 }
 
 impl Field {
@@ -418,6 +681,7 @@ impl Field {
             active: BTreeSet::new(),
             recipient_policy: None,
             last_confirmation: Cell::new(None),
+            utility: Facts::new(),
         };
         ensure(
             result.host.state()?.field_bootstrap.is_none(),
@@ -448,6 +712,50 @@ impl Field {
         field.save_bootstrap()?;
         Ok(field)
     }
+    /// Describe this utility, so terms can name it by identity or by class.
+    pub fn with_utility(mut self, utility: Facts) -> Result<Self> {
+        self.utility = utility;
+        self.save_bootstrap()?;
+        Ok(self)
+    }
+    /// Whether the terms name this utility. Terms that name none may be
+    /// enforced by any utility holding their published content.
+    pub fn serves(&self, path: &Commitment) -> bool {
+        path.utilities
+            .as_ref()
+            .is_none_or(|p| p.evaluate(&self.utility) == Verdict::Pass)
+    }
+    /// The utility being left checks a move against its own record: nothing
+    /// may be in flight, and the move must list every act it executed under
+    /// the terms. A utility that has gone cannot check, and the parties'
+    /// signed statement stands. A failed check refuses the move, and the
+    /// refusal is recorded like any other decision.
+    fn ready_to_move(&self, target: &str, settled: &[String]) -> Result<Verdict> {
+        let state = self.host.state()?;
+        for record in state.records.values() {
+            if record.intent.effect.operation != "apply" || record.ticket.is_none() {
+                continue;
+            }
+            let Ok(payload) =
+                serde_json::from_slice::<Payload>(&record.intent.effect.canonical_payload)
+            else {
+                continue;
+            };
+            if payload.path_ref != target {
+                continue;
+            }
+            match record.receipt.as_ref().map(|r| &r.outcome) {
+                Some(ExecutionOutcome::Confirmed { .. }) => {
+                    if !settled.contains(&record.intent.proposal_id) {
+                        return Ok(Verdict::Fail);
+                    }
+                }
+                Some(ExecutionOutcome::Rejected { .. }) => {}
+                _ => return Ok(Verdict::Fail),
+            }
+        }
+        Ok(Verdict::Pass)
+    }
     fn save_bootstrap(&self) -> Result<()> {
         let bootstrap = Bootstrap {
             topology: self.topology,
@@ -456,6 +764,7 @@ impl Field {
             controller_seat: self.controller_seat.clone(),
             active: self.active.clone(),
             recipient_policy: self.recipient_policy,
+            utility: self.utility.clone(),
         };
         self.host.transaction(|s| {
             s.field_bootstrap = Some(serde_json::to_value(bootstrap)?);
@@ -547,6 +856,7 @@ impl Field {
             active: bootstrap.active,
             recipient_policy: bootstrap.recipient_policy,
             last_confirmation: Cell::new(None),
+            utility: bootstrap.utility,
         };
         let mut records: Vec<_> = state
             .records
@@ -946,7 +1256,7 @@ impl Field {
             &scene.beat,
             self.topology.label(),
             "decision",
-            json!({"accountable_proof":digest(proof),"proof":proof,"anonymous_seat":proof.seat_ref,"payoff_ref":proof.payoff_ref,"governance_material":{"local_assessment_version":3,"commitments":self.discovery.commitments,"active_paths":self.active,"rulebooks":self.discovery.rulebooks,"interpretations":self.discovery.interpretations,"moderators":self.discovery.moderators,"revocation_epoch":self.discovery.revocation_epoch,"revocation_ref":self.discovery.revocation_ref}}),
+            json!({"accountable_proof":digest(proof),"proof":proof,"anonymous_seat":proof.seat_ref,"payoff_ref":proof.payoff_ref,"governance_material":{"local_assessment_version":3,"commitments":self.discovery.commitments,"active_paths":self.active,"rulebooks":self.discovery.rulebooks,"interpretations":self.discovery.interpretations,"moderators":self.discovery.moderators,"revocation_epoch":self.discovery.revocation_epoch,"revocation_ref":self.discovery.revocation_ref,"utility":self.utility}}),
         );
         event.latency_ns = Some(started.elapsed().as_nanos());
         let queue_context = if action.effect.operation == "apply" {
@@ -1068,6 +1378,14 @@ impl Field {
             "commitment needs distinct affected parties",
         )?;
         ensure(path.window[0] <= path.window[1], "invalid window")?;
+        let move_ready = match (previous, change.candidate.as_ref()) {
+            (Some(previous), Some(next))
+                if change.verb == "amend" && previous.utilities != next.utilities =>
+            {
+                self.ready_to_move(&change.target, &change.settled)?
+            }
+            _ => Verdict::Pass,
+        };
         match change.verb.as_str() {
             "propose" => ensure(
                 change.candidate.is_some() && path.reference() == change.target,
@@ -1190,7 +1508,7 @@ impl Field {
             ),
             (
                 "lifecycle",
-                if authorised {
+                if authorised && move_ready == Verdict::Pass {
                     Verdict::Pass
                 } else {
                     Verdict::Fail
@@ -1218,6 +1536,13 @@ impl Field {
         }
         let snapshot = self.snapshot(action, checks, requirements, acceptances)?;
         let kind = self.gate(scene, action, &snapshot, proof, start)?;
+        // A utility publishes the signed acts it permitted or is holding for
+        // more consent, but not acts it refused. It cannot veto them either:
+        // the parties keep their own signed copies and can present them
+        // elsewhere.
+        if kind != DecisionKind::Prevented {
+            self.discovery.add_governance(action, endorsements);
+        }
         if kind != DecisionKind::Permitted {
             return Ok(kind);
         }
@@ -1308,12 +1633,22 @@ impl Field {
         self.discovery.revocation_ref = issuers.revocation_ref();
         self.discovery.moderators = issuers.published();
         let action = &instruction.intent;
-        let path = self
-            .discovery
-            .commitments
-            .get(&instruction.path_ref)
-            .ok_or("unknown path")?
-            .clone();
+        let path = match self.discovery.commitments.get(&instruction.path_ref) {
+            Some(p) => p.clone(),
+            None if self.topology == Topology::Constitutive => {
+                let p = self
+                    .discovery
+                    .terms(&instruction.path_ref)
+                    .ok_or("unknown path")?;
+                if self.discovery.live(issuers, &instruction.path_ref, tick) && self.serves(&p) {
+                    self.discovery
+                        .commitments
+                        .insert(instruction.path_ref.clone(), p.clone());
+                }
+                p
+            }
+            None => return Err("unknown path".into()),
+        };
         ensure(
             path.reference() == instruction.path_ref
                 && action.authority_id
@@ -1386,9 +1721,18 @@ impl Field {
             Route::Ordinary | Route::Composition => path.scope.evaluate(&facts),
             Route::Exception => path.exception.evaluate(&facts),
         };
-        let active = self.active.contains(&instruction.path_ref)
-            && tick >= path.window[0]
-            && tick <= path.window[1];
+        let active = if self.topology == Topology::Constitutive {
+            self.discovery.live(issuers, &instruction.path_ref, tick)
+                && self.serves(&path)
+                && !self
+                    .discovery
+                    .settled(issuers, &instruction.path_ref)
+                    .contains(&action.proposal_id)
+        } else {
+            self.active.contains(&instruction.path_ref)
+                && tick >= path.window[0]
+                && tick <= path.window[1]
+        };
         let delegated = if instruction.route == Route::Composition {
             if action.represented_principal_id == action.actor_id {
                 path.composition.evaluate(&facts)
@@ -1439,15 +1783,23 @@ impl Field {
             ("delegation", delegated, json!(path.delegation)),
         ];
         if instruction.route == Route::Ordinary && path.delegation.is_some() {
-            let grant = state.records.values().find(|r| grants_delegation(&path, r));
+            let (granted, evidence) = if self.topology == Topology::Constitutive {
+                let record = self
+                    .discovery
+                    .acceptance_for(issuers, &instruction.path_ref);
+                (record.is_some(), json!({"published_acceptance": record}))
+            } else {
+                let grant = state.records.values().find(|r| grants_delegation(&path, r));
+                (grant.is_some(), json!(grant))
+            };
             checks.push((
                 "delegation-grant",
-                if grant.is_some() {
+                if granted {
                     Verdict::Pass
                 } else {
                     Verdict::Fail
                 },
-                json!(grant),
+                evidence,
             ));
         }
         checks.push((

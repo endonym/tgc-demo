@@ -666,7 +666,7 @@ fn promotion_crash_recovery() {
 }
 
 #[test]
-fn legacy_history_is_preserved_and_future_delegation_requires_reconstitution() {
+fn legacy_history_is_preserved_and_future_acts_require_reconstitution() {
     let c = Case::new("legacy-history");
     let source =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pre-consent-delegation");
@@ -743,10 +743,14 @@ fn legacy_history_is_preserved_and_future_delegation_requires_reconstitution() {
         &facts("venue-A", 500),
         0,
     );
+    // Terms activated before the grantor rule carry no grantor signature, so
+    // published content cannot show them live: they must be re-established,
+    // even for parties acting for themselves. History is untouched.
     assert_eq!(
         field.execute(&scene(), &f.issuers, &own, 20).unwrap(),
-        D::Permitted
+        D::Prevented
     );
+    assert_eq!(field.host().occurrences().unwrap(), count);
     let mut candidate = f.path.clone();
     candidate.parent_ref = Some(f.path.reference());
     candidate.window[1] = 90;
@@ -782,6 +786,20 @@ fn legacy_history_is_preserved_and_future_delegation_requires_reconstitution() {
         &f.agent,
         &candidate,
         D::Permitted,
+    );
+    let own_reestablished = instruction(
+        "own-after-reconstitution",
+        &f.counterparty,
+        &candidate,
+        Route::Composition,
+        &facts("venue-A", 500),
+        0,
+    );
+    assert_eq!(
+        field
+            .execute(&scene(), &f.issuers, &own_reestablished, 20)
+            .unwrap(),
+        D::Permitted
     );
     execute(
         &mut field,

@@ -9,7 +9,7 @@ use std::{
 };
 use tgc_demo::{
     audit, authoring, canonical,
-    identity::{Issuers, Moderator},
+    identity::Moderator,
     protocol::*,
     rules::{Predicate, Verdict},
     scenario::*,
@@ -201,9 +201,7 @@ fn confirmed_late_moderator_discovery_survives_restart() {
         rulebook_ref: f.path.rulebook_ref.clone(),
         admission: f.path.conditions.clone(),
     };
-    let mut moderators = f.issuers.published();
-    moderators.push(moderator.clone());
-    f.issuers = Issuers::new(moderators).unwrap();
+    f.issuers.admit_moderator(moderator.clone()).unwrap();
     let newcomer = f
         .issuers
         .issue(

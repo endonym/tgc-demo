@@ -1005,12 +1005,11 @@ fn delegate_kind_is_descriptive_and_never_authorises_an_action() {
 
 #[test]
 fn selected_lead_accepts_another_published_moderator_without_field_registration() {
-    let (_t, f, mut field) = setup();
-    let mut moderators = f.discovery.moderators.clone();
-    let mut third = moderators[0].clone();
+    let (_t, mut f, mut field) = setup();
+    let mut third = f.discovery.moderators[0].clone();
     third.urn = "urn:new-moderator:under-selected-lead".into();
-    moderators.push(third.clone());
-    let mut issuers = Issuers::new(moderators).unwrap();
+    f.issuers.admit_moderator(third.clone()).unwrap();
+    let issuers = &mut f.issuers;
     let actor = issuers
         .issue(&third.urn, &facts("venue-A", 600), "novel-holder", 100)
         .unwrap();
@@ -1023,7 +1022,7 @@ fn selected_lead_accepts_another_published_moderator_without_field_registration(
         0,
     );
     assert_eq!(
-        field.execute(&scene(), &issuers, &a, 20).unwrap(),
+        field.execute(&scene(), issuers, &a, 20).unwrap(),
         D::Permitted
     );
     let discovery = field.discovery();

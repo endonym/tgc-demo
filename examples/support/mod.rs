@@ -122,6 +122,7 @@ impl Workshop {
             },
             window: [0, 100],
             parent_ref: None,
+            utilities: None,
         };
         let discovery = Discovery {
             rulebooks: BTreeMap::from([(book_ref, book)]),
@@ -135,6 +136,7 @@ impl Workshop {
             stubs: vec![],
             revocation_epoch: 0,
             revocation_ref: issuers.revocation_ref(),
+            governance: Default::default(),
         };
         let leads = BTreeSet::from([moderator.lead_urn]);
         let field = Field::new(
@@ -167,6 +169,7 @@ impl Workshop {
                 queue_id: None,
                 recipient_policy: None,
                 interpretation: None,
+                settled: Vec::new(),
             };
             let id = format!("path-{verb}");
             let action = intent(
