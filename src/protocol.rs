@@ -121,8 +121,9 @@ pub struct Discovery {
     pub governance: BTreeMap<String, GovernanceRecord>,
 }
 
-/// A signed governance act published as content. Any utility can check it
-/// from the act and its endorsements alone, without the store that decided it.
+/// A governance act published as content with its endorsements, which are
+/// simulated signatures. Any utility with the issuer's verifier can check it
+/// from the act and its endorsements, without the store that decided it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GovernanceRecord {
     pub action: ActionIntent,
@@ -178,7 +179,8 @@ impl Discovery {
             && r.action.context_id == "activity:governance")
             .then_some(change)
     }
-    /// Seats whose endorsement is a valid signature over this exact act.
+    /// Seats whose endorsement is valid over this exact act: a simulated
+    /// signature, a keyed digest the issuer can check.
     fn signed_seats(issuers: &Issuers, r: &GovernanceRecord, context: &str) -> BTreeSet<String> {
         let fingerprint = r.action.fingerprint();
         r.endorsements
@@ -1116,6 +1118,10 @@ impl Field {
             tick,
         )
     }
+    /// Build the kernel snapshot. Each evidence record names where its input
+    /// came from (see [`evidence_source`]). The kernel needs a verified flag for
+    /// a condition to pass, so the flag stays; the verifier's name says who, if
+    /// anyone, checked the input.
     fn snapshot(
         &self,
         action: &ActionIntent,
@@ -1130,6 +1136,13 @@ impl Field {
         let mut assessments = Vec::new();
         let mut conditions = Vec::new();
         for (name, verdict, content) in checks {
+            let source = evidence_source(name)
+                .ok_or_else(|| format!("check {name} has no declared evidence source"))?;
+            let (issuer, verifier) = if source == PROPOSER_ASSERTED {
+                (action.actor_id.clone(), SELF_DECLARED.to_string())
+            } else {
+                (source.to_string(), source.to_string())
+            };
             let key = digest(&content);
             objects.push((key.clone(), content.clone()));
             let id = format!("evidence:{name}:{key}");
@@ -1138,9 +1151,9 @@ impl Field {
                 kind: name.into(),
                 schema_version: 1,
                 subject_id: action.actor_id.clone(),
-                issuer_id: "verifier:portable".into(),
+                issuer_id: issuer,
                 content_sha256: digest(&content),
-                verifier_id: Some("verifier:portable".into()),
+                verifier_id: Some(verifier),
                 verification: VerificationStatus::Verified,
                 observed_at_sequence: sequence,
                 valid_through_sequence: sequence + 100,
@@ -1153,7 +1166,7 @@ impl Field {
             assessments.push(ConditionAssessment {
                 condition_id: name.into(),
                 version: 1,
-                assessor_id: "verifier:portable".into(),
+                assessor_id: HOST.into(),
                 result: match verdict {
                     Verdict::Pass => CheckResult::Pass,
                     Verdict::Fail => CheckResult::Fail,
@@ -1945,6 +1958,47 @@ impl Field {
             _ => Verdict::Fail,
         })
     }
+}
+
+/// Evidence the host derives from its own state and rules.
+pub const HOST: &str = "host";
+/// Evidence checked through the simulated Proof of Honesty issuer, which holds
+/// every participant's secret. Real proofs would make this check public.
+pub const SIMULATED_ISSUER: &str = "simulated-issuer";
+/// Evidence that rests on facts the proposing participant supplied in its own
+/// payload. Nobody checked them: the record names the proposer as issuer.
+pub const PROPOSER_ASSERTED: &str = "proposer-asserted";
+/// The verifier recorded for proposer-asserted evidence.
+pub const SELF_DECLARED: &str = "self-declared-by-proposer";
+
+/// Where each check's input comes from. A check that reads facts the proposer
+/// supplied is labelled by that input, however the host evaluates it, and a
+/// mixed check takes its weakest input. Every check must be listed: an unlisted
+/// one cannot be recorded.
+pub fn evidence_source(check: &str) -> Option<&'static str> {
+    Some(match check {
+        "inheritance"
+        | "lifecycle"
+        | "acceptance-presentations"
+        | "active"
+        | "delegation-grant"
+        | "interpretation-agreement"
+        | "rules-in-message"
+        | "recipient-payoff-policy"
+        | "upstream-window" => HOST,
+        "standing" | "interpretation-authorship" | "upstream-standing" | "upstream-binding" => {
+            SIMULATED_ISSUER
+        }
+        "interpretation"
+        | "scope"
+        | "conditions"
+        | "delegation"
+        | "upstream-eligibility"
+        | "upstream-conditions"
+        | "upstream-interpretation"
+        | "upstream-accountability" => PROPOSER_ASSERTED,
+        _ => return None,
+    })
 }
 
 /// A fresh local delegated execution needs confirmed activation of these exact

@@ -91,7 +91,8 @@ fn summary(report: &Report, out: &Path) {
     println!("I   Parties choose and constitute a path. Ordinary settlement: Permitted.");
     println!(
         "II  The optimal venue shortcut is Prevented. The exception requires approval,
-    then proceeds under its proof producer's explicit accountability."
+    then proceeds with the officer's proof and consequence reference recorded;
+    acting on them is outside the demo."
     );
     println!(
         "III A newcomer reads public stubs, obtains a qualifying credential and acts.
@@ -105,6 +106,10 @@ fn summary(report: &Report, out: &Path) {
         out.display(),
         report.finale
     );
+    println!("\nSimulated in this demonstration, not checked:");
+    for item in &report.simulated {
+        println!("- {item}");
+    }
 }
 fn main() {
     if let Err(error) = execute() {

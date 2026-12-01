@@ -26,7 +26,7 @@ The run exercises all four kernel outcomes, resolves both queues and closes with
 The three movements are:
 
 1. **Constitution.** The parties establish what the agent may do, under which conditions, and how an exception can be authorised. Proposal, acceptance and publication are governed acts. The agent confirms and settles through durable record mocks.
-2. **Enforcement.** The optimizer selects a cheaper venue outside its ordinary mandate. The instruction is prevented. An officer proposes a separate exception under its own eligibility rules. It requires acceptance of that exact effect and retains the officer's accountable proof. The officer's acceptance does not widen the failed ordinary mandate.
+2. **Enforcement.** The optimizer selects a cheaper venue outside its ordinary mandate. The instruction is prevented. An officer proposes a separate exception under its own eligibility rules. It requires acceptance of that exact effect and records the officer's proof and consequence reference; acting on them is outside the demo. The officer's acceptance does not widen the failed ordinary mandate.
 3. **Composition and change.** A newcomer discovers published terms, satisfies admission criteria and acts on its own account. Participants can propose a changed interpretation. A disputed interpretation enters a queue for resolution. Adopting changed terms requires the specified consents. An independent recipient validates the attached upstream exception and applies its own refusal, acceptance or unresolved policy.
 
 ```sh
@@ -65,9 +65,11 @@ Replay executes the Rust flow in a fresh store and compares the complete semanti
 
 ## Identity, accountability and integration
 
-The model uses authenticated identity or standing, bounded authority and evidence appropriate to the activity. The demo supplies identity and standing through simulated Proof of Honesty (PoH). `Field` checks participant presentations through an issuer verifier. Deployments can implement that integration through existing institutional systems.
+The model uses authenticated identity or standing, bounded authority and evidence appropriate to the activity. The demo supplies identity and standing through simulated Proof of Honesty (PoH). `Field` checks participant presentations through a simulated issuer verifier that holds every participant's secret. Deployments can implement that integration through existing institutional systems.
 
-The proof producer is the recorded accountable bearer for an action. The record connects that bearer to the governing terms, acceptances and consequence references. Participating institutions resolve identity and administer the applicable consequences.
+The proof producer is recorded as the party who would answer for an action. The record connects that producer to the governing terms, acceptances and consequence references. In a deployment, participating institutions resolve identity and administer the consequences; in this demonstration nothing acts on them.
+
+Each run lists what it simulates rather than checks, in the `simulated` field of `report.json` and after the printed summary: the PoH issuer and its keyed-digest proofs and endorsements, admission on facts the applicant declares, world facts the proposer declares in its own payload (`capital_attestation`, `bond`, `counterparty_class`, `urgent`), consequence references nothing acts on, fixture responses and the mock adapter. Every evidence record names its source: `host`, `simulated-issuer`, or the proposer itself, with verifier `self-declared-by-proposer`, for facts it declared.
 
 A deployment choosing PoH would replace its simulation with authenticated issuance, live proof verification, revocation and inspection mechanisms. Other deployments can integrate their established identity and accountability systems. The current mock adapter records instructions and confirmations; integration with a real resource supplies the corresponding effectful capability.
 

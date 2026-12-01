@@ -16,4 +16,4 @@ Run `./demo verify` to recalculate decisions and reconcile records, `./demo repl
 
 ## Identity
 
-Identity and standing come from simulated Proof of Honesty, with published checks and automatic credential issuance and no discretionary, participant-specific onboarding. Deployments can instead integrate existing institutional systems, which use their own onboarding.
+Identity and standing come from simulated Proof of Honesty. Credentials are issued automatically on published admission criteria, evaluated on facts the applicant declares, with no discretionary, participant-specific onboarding. Some action facts are also declared by the proposer; evidence built on them names the proposer as its issuer. Each run lists what it simulates in `report.json`. Deployments can instead integrate existing institutional systems, which use their own onboarding.

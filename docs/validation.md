@@ -6,7 +6,7 @@ Run the locked, offline workspace suite from the demo directory:
 ./check --no-fail-fast
 ```
 
-The recorded validation on **19 November 2026** passed 140 workspace test results with `./check --no-fail-fast` and 48 standalone kernel test results, with zero failures or ignored tests. The suites overlap and are not additive counts of distinct obligations. The vendored kernel source matches the standalone kernel. These are dated results; running the commands below produces evidence for the current checkout.
+The recorded validation on **1 December 2026** passed 141 workspace test results with `./check --no-fail-fast` and 50 standalone kernel test results (kernel branch `v1.2`), with zero failures or ignored tests. The suites overlap and are not additive counts of distinct obligations. The vendored kernel source matches the standalone kernel. These are dated results; running the commands below produces evidence for the current checkout.
 
 ## Claims and executable evidence
 
@@ -23,7 +23,7 @@ The recorded validation on **19 November 2026** passed 140 workspace test result
 | Pending decisions and queues survive process crashes and reopening | [Queue recovery tests](../tests/queue_recovery.rs) |
 | Local verification rejects altered assessments and reconciles journals, effects and exports | [Assessment audit tests](../tests/audit_assessments.rs) and [local audit tests](../tests/local_audit.rs) |
 | Under control topology one signature changes the agreed terms; under constitutive topology the change waits for the counterparty; earlier confirmed acts keep their cited terms either way | `only_control_lets_one_party_change_the_terms` in [protocol tests](../tests/protocol.rs) and `grantor_consent_does_not_replace_owner_or_controller_approval` in [authority lifecycle tests](../tests/authority_lifecycle.rs) |
-| Under constitutive topology, whether terms are live comes only from published signed acts: an ending ends the whole line of versions, one party cannot vary or renew shared terms alone, and forged or misattributed acts are ignored | [Content-rule tests](../tests/content_rule.rs) |
+| Under constitutive topology, whether terms are live comes only from published endorsed acts (simulated signatures): an ending ends the whole line of versions, one party cannot vary or renew shared terms alone, and forged or misattributed acts are ignored | [Content-rule tests](../tests/content_rule.rs) |
 | Terms can name the utilities that may enforce them, by identity or by class. Moving them is a variation every party signs; it carries the delegation, lists the acts already executed so the new utility will not repeat them, cannot revive an ended line, and can be made from the parties' own records after the first utility is gone | [Agreed-move tests](../tests/agreed_move.rs) |
 | The utility being left refuses, and records, a move made while an act is in flight or one that omits an act it executed. It cannot veto a move both parties signed | `an_act_in_flight_blocks_a_move_until_it_is_settled` in [scenario](../src/scenario.rs) and `m4_a_move_that_omits_an_executed_act_is_refused_by_the_utility_left` in [agreed-move tests](../tests/agreed_move.rs) |
 | Terms activated before grantor consent was required must be re-established before new acts, while their history is preserved | `legacy_history_is_preserved_and_future_acts_require_reconstitution` in [authority lifecycle tests](../tests/authority_lifecycle.rs) |

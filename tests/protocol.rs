@@ -1028,3 +1028,44 @@ fn selected_lead_accepts_another_published_moderator_without_field_registration(
     let discovery = field.discovery();
     assert!(discovery.inspect(discovery.stubs.last().unwrap()).is_ok());
 }
+
+#[test]
+fn evidence_names_its_source_and_the_report_lists_what_is_simulated() {
+    let t = Temp::new();
+    let root = t.0.join("run");
+    let report = run(&root, Config::default()).unwrap();
+    assert!(!report.simulated.is_empty());
+    let saved: Report =
+        serde_json::from_slice(&fs::read(root.join("report.json")).unwrap()).unwrap();
+    assert_eq!(saved.simulated, report.simulated);
+    let mut self_declared = 0;
+    for host in ["primary", "peer"] {
+        let state = tgc_demo::store::Host::open_existing(root.join(host))
+            .unwrap()
+            .state()
+            .unwrap();
+        for record in state.records.values() {
+            for evidence in &record.snapshot.evidence {
+                let source = evidence_source(&evidence.kind)
+                    .unwrap_or_else(|| panic!("{} has no declared source", evidence.kind));
+                let verifier = evidence.verifier_id.as_deref().unwrap();
+                if source == PROPOSER_ASSERTED {
+                    assert_eq!(
+                        evidence.issuer_id, record.intent.actor_id,
+                        "{}",
+                        evidence.kind
+                    );
+                    assert_eq!(verifier, SELF_DECLARED, "{}", evidence.kind);
+                    self_declared += 1;
+                } else {
+                    assert_eq!(evidence.issuer_id, source, "{}", evidence.kind);
+                    assert_eq!(verifier, source, "{}", evidence.kind);
+                }
+            }
+        }
+    }
+    assert!(
+        self_declared > 0,
+        "a default run evaluates proposer-supplied facts"
+    );
+}

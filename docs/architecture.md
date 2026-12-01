@@ -23,7 +23,7 @@ Identity and standing can be supplied by an institution's existing systems or by
 
 ## Rulebooks and commitments
 
-Base rules use `urn:rule:index:modifier:description_hash:rulebook_uuid` identifiers; their concatenation identifies the base Rulebook URN. A separate canonical JSON hash addresses the complete demo document, including machine predicates. Interpretation hashes cover their parent, author URN, level and edits. Publishing a new interpretation authenticates its rulebook-scoped author identity against the publishing credential.
+Base rules use `urn:rule:index:modifier:description_hash:rulebook_uuid` identifiers; their concatenation identifies the base Rulebook URN. A separate canonical JSON hash addresses the complete demo document, including machine predicates. Interpretation hashes cover their parent, author URN, level and edits. Publishing a new interpretation authenticates its rulebook-scoped author identity against the publishing credential, through the simulated issuer.
 
 Inheritance follows Document → Lead → Moderator → User. The zeroth rule is mandatory. Modifiers control how inherited rules and phrases may change:
 
@@ -86,7 +86,7 @@ The current container fixes the `generic-record/v1` effect profile and mock endp
 
 Public Proof of Honesty contains moderator and Lead URNs, rulebook and action bindings, an action-scoped seat, consequence reference, inspection stub, revocation epoch and validity. It contains no credential secret, persistent credential ID, raw revocation handle or onboarding exonym. Activity-scoped consent references bind the required acceptance to an established seat.
 
-Private simulation records stand in for proof verification and inspection. A stale revocation epoch yields `Indeterminate`; a current presentation of a revoked credential is prevented. Unknown issuers and unsupported proof versions fail closed. These records demonstrate the protocol shape without providing cryptographic anonymity or unforgeability. Production deployments choosing PoH must supply its real verification, issuance, inspection and revocation mechanisms.
+Private simulation records stand in for proof verification and inspection. Every evidence record names its source: `host` for what the host derives, `simulated-issuer` for proof checks, and the proposer itself, with verifier `self-declared-by-proposer`, for checks over facts it supplied. Action type, instrument, venue and amount describe the effect the adapter executes; `capital_attestation`, `bond`, `counterparty_class` and `urgent` are claims the proposer declares, which nobody vouches for here. A stale revocation epoch yields `Indeterminate`; a current presentation of a revoked credential is prevented. Unknown issuers and unsupported proof versions fail closed. These records demonstrate the protocol shape without providing cryptographic anonymity or unforgeability. Production deployments choosing PoH must supply its real verification, issuance, inspection and revocation mechanisms.
 
 ## Durable operation
 
@@ -123,4 +123,4 @@ New outputs use metrics schema version 2 with literal event-count names. Histori
 | `exception_accountability_records` | Completed exception-accountability records |
 | `latency_scope`, `anonymity_scope` | Text describing the local measurement and identity-simulation scope |
 
-These counters describe protocol activity. Composition timing measures the local flow from arrival through the first confirmed action, including verification, issuance and instrumentation. In this Proof of Honesty demonstration, published checks and automatic credential issuance require no discretionary, participant-specific onboarding. Institutional identity integrations use their own onboarding process.
+These counters describe protocol activity. Composition timing measures the local flow from arrival through the first confirmed action, including verification, issuance and instrumentation. In this Proof of Honesty demonstration, published admission criteria, evaluated on facts the applicant declares, and automatic credential issuance require no discretionary, participant-specific onboarding. Institutional identity integrations use their own onboarding process.

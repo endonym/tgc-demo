@@ -49,6 +49,22 @@ impl Default for Config {
     }
 }
 
+/// What this demonstration simulates rather than checks. Written to
+/// `report.json` and printed after a run, so copies of the evidence keep it.
+pub const SIMULATED: &[&str] = &[
+    "proof of honesty: credentials, proofs and revocation are keyed digests checked by an issuer that holds every participant's secret",
+    "endorsements and signatures: the same keyed digests, not public signatures",
+    "admission: credentials are issued on facts the applicant declares",
+    "world facts: capital_attestation, bond, counterparty_class and urgent are declared by the proposer in its own payload, and evidence built on them names the proposer as issuer",
+    "consequences: consequence references are recorded; nothing acts on them",
+    "human responses: acceptances and approvals come from fixtures",
+    "effects: a durable mock adapter records instructions; no external system is called",
+];
+
+/// Action facts. `action_type`, `instrument`, `venue` and `amount` describe the
+/// effect the adapter executes. `capital_attestation`, `bond`,
+/// `counterparty_class` and `urgent` are claims about the world that the
+/// proposer declares itself; nobody vouches for them in this demonstration.
 pub fn facts(venue: &str, amount: i64) -> Facts {
     BTreeMap::from([
         ("venue".into(), json!(venue)),
@@ -542,6 +558,9 @@ pub struct Report {
     pub all_four_outcomes: bool,
     pub pending_queue_items: usize,
     pub finale: String,
+    /// What the run simulated rather than checked. Absent in older reports.
+    #[serde(default)]
+    pub simulated: Vec<String>,
 }
 
 pub fn run(root: &Path, config: Config) -> Result<Report> {
@@ -682,7 +701,7 @@ pub fn run(root: &Path, config: Config) -> Result<Report> {
     let newcomer = f
         .issuers
         .issue(&selected.urn, &own_facts, &config.newcomer_seed, 1000)?;
-    field.event(&scene, "credential_issued", json!({"moderator_urn":selected.urn,"criteria":selected.admission,"automatic":true,"participant_approval":false}))?;
+    field.event(&scene, "credential_issued", json!({"moderator_urn":selected.urn,"criteria":selected.admission,"facts":"self-declared","automatic":true,"participant_approval":false}))?;
     let arrival_action = instruction(
         "newcomer-first",
         &newcomer,
@@ -931,6 +950,7 @@ pub fn run(root: &Path, config: Config) -> Result<Report> {
             .filter(|q| q.status == "pending")
             .count(),
         finale: finale.into(),
+        simulated: SIMULATED.iter().map(|item| item.to_string()).collect(),
     };
     fs::write(
         root.join("report.json"),
