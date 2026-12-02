@@ -1,11 +1,11 @@
 {
   "source": "../ConstitutiveActionKernel",
   "git_head": "5b5f7a49b8145044939099f1ac4751fec215fc68",
-  "basis": "Vendored implementation matches the Kernel commit identified above, with v1 as the sole action API. The vendored README describes this subset; the original snapshot is retained.",
+  "basis": "Vendored implementation matches the Kernel commit identified above, with v1 as the sole action API. LICENSE and the licence field in Cargo.toml are later: they carry the Kernel's change from GCL-0.x to MIT on 2 December 2026. The vendored README describes this subset; the original snapshot is retained.",
   "files": {
-    "Cargo.toml": "9c2cb1578587835a4322eb64a0a599742579a41d04bcc0cda524dd573ac558f7",
-    "LICENSE": "6971dd975d750258181454883a9099308bf746a2c928931b666bf16468116ca0",
-    "README.md": "963b5db4babb253ff8ed94dbd8790ef4160588db094c4651a4db5a76b8adce46",
+    "Cargo.toml": "0f37a4f59a9e42a7553af5efec990528c59081a8e751dfeb33b31c9e7901e1cf",
+    "LICENSE": "fd537230decfd844170bcf659b968b2dd82f3821d9d3c4fdc2e962e9522a7505",
+    "README.md": "6289c8ef9b96d34b11f103714ce67537dc55894f8d42d3c3c5fc63598e3510b4",
     "src/host_conformance.rs": "2e52fc40560ca81d500b940c06da88a4140496de9d69edec03a0531497ac371b",
     "src/lib.rs": "f13e8e43453bfd19c72ce251648c3e8d9dc2042ca005361406c9ec668626a0b6",
     "src/v1.rs": "56497a1d0b508453df267ebc218d80e7421063c2aeb21e0a441c0edfeb30febe"

@@ -4,7 +4,7 @@ This directory supplies the Kernel used by TGC-Demo. It contains the library sou
 
 - [Kernel repository](https://github.com/endonym/constitutive-action-kernel)
 - [Local snapshot fingerprints and original baseline](../kernel-source.json)
-- [Generative Commons License](LICENSE)
+- [MIT License](LICENSE)
 - [Kernel control disclosure](https://github.com/endonym/constitutive-action-kernel/blob/main/MANIFEST.md)
 
 The implementation matches the Kernel revision recorded in [kernel-source.json](../kernel-source.json). This README describes the vendored subset and intentionally differs from the standalone README.

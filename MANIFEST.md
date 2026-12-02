@@ -1,6 +1,6 @@
 # Manifest
 
-This is the Manifest the [licence](LICENSE) requires for this deployment. The architecture replaces unconstrained resource access with an explicit, accountable execution boundary. Agents act within their delegated scope without fresh acceptance for every action; changing that scope requires the applicable authority and consent. Each action is checked against its governing terms before execution, and persistent records connect it to its authority, accountable actor, required acceptances and outcome.
+This Manifest says where control sits in this deployment. The [licence](LICENSE) does not require one; the parties to an activity can, by committing only to hosts that publish theirs. The architecture replaces unconstrained resource access with an explicit, accountable execution boundary. Agents act within their delegated scope without fresh acceptance for every action; changing that scope requires the applicable authority and consent. Each action is checked against its governing terms before execution, and persistent records connect it to its authority, accountable actor, required acceptances and outcome.
 
 ## Where rules and execution are fused
 

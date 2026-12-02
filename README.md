@@ -99,4 +99,4 @@ cargo run --locked --offline --release --example durable_effect
 
 The `authoring` module builds bound instructions and scoped endorsements. See [Evidence capture](tools/dx/README.md) for generating and checking local recordings.
 
-The vendored kernel's source fingerprints are recorded in [kernel provenance](vendor/kernel-source.json). The demo uses [GCL–0.x](LICENSE); the same kernel's [licence](vendor/constitutive-action/LICENSE) is retained with its source.
+The vendored kernel's source fingerprints are recorded in [kernel provenance](vendor/kernel-source.json). The demo and the vendored kernel are both under the [MIT License](LICENSE); the kernel's [copy](vendor/constitutive-action/LICENSE) is kept with its source.
